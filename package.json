@@ -1,0 +1,13 @@
+{
+  "name": "kids-fun-classroom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "少儿趣味小课堂 - 18款画画与闯关小游戏（小学2-3年级进阶版）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
