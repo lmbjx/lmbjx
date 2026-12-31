@@ -18,7 +18,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-const ALLOWED_FILES = new Set(['index.html', 'styles.css', 'app.js', 'offline-play.html']);
+const ALLOWED_FILES = new Set(['index.html', 'styles.css', 'art.js', 'app.js', 'offline-play.html']);
 
 const server = http.createServer((req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -55,7 +55,8 @@ const server = http.createServer((req, res) => {
       'Cache-Control': 'no-cache, must-revalidate',
       'X-Content-Type-Options': 'nosniff',
     });
-    res.end(data);
+    if (req.method === 'HEAD') res.end();
+    else res.end(data);
   });
 });
 

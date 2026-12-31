@@ -548,7 +548,7 @@
       freshState: () => mkBase({ totalLevels: 3 }),
       fillDefaults: (ps) => { ps.hasHero = true; ps.hasGreenFlag = true; ps.showScoreboard = true; if (!isPos(ps.totalLevels)) ps.totalLevels = 3; },
       steps: [
-        { short: '整幅精拼', emoji: '🧩', roleBadge: '🧩 1 关 1 幅画', title: '把底图每一格都用正确颜色拼满才进下关！', modalTitle: '像素积木画', desc: '右上角显示本幅拼对格数，拼错格会有红框提醒！', isDone: () => true },
+        { short: '整幅精拼', emoji: '🧩', roleBadge: '🧩 1 关 1 幅画', title: '把底图每一格都用正确颜色拼满才进下关！', modalTitle: '像素积木画', desc: '舞台旁的显示本幅拼对格数，拼错格会有红框提醒！', isDone: () => true },
         { short: '换底图', emoji: '✨', roleBadge: '✨ 4 幅大图', title: '可按顺序拼爱心、皇冠、彩虹、笑脸！', modalTitle: '拼豆工具', desc: '点错颜色可用 🧽 橡皮擦掉重拼！', isDone: () => true },
         { short: '总关数', emoji: '🏆', roleBadge: '🏆 拼豆大师', title: '选一共要精确拼完几幅像素画！', modalTitle: '选总关数', desc: '全部精确拼完赢拼豆大师奖杯！', isDone: (ps) => ps.trophyShown },
       ],
@@ -817,8 +817,6 @@
     projectProgressLabel: $('project-progress-label'),
     stepDots: $('step-dots'),
 
-    cardStepBadge: $('card-step-badge'),
-    cardRoleBadge: $('card-role-badge'),
     cardTitle: $('card-title'),
     cardTip: $('card-tip'),
     stepBody: $('step-body'),
@@ -829,7 +827,6 @@
     blocksCountPill: $('blocks-count-pill'),
     myBlocksList: $('my-blocks-list'),
 
-    stageDot: $('stage-dot'),
     stageStatusText: $('stage-status-text'),
     levelPill: $('level-pill'),
     timerPill: $('timer-pill'),
@@ -860,8 +857,6 @@
     modalDesc: $('modal-desc'),
     btnModalX: $('btn-modal-x'),
     btnModalGo: $('btn-modal-go'),
-    btnModalQuick: $('btn-modal-quickplay'),
-
     trophyBackdrop: $('trophy-backdrop'),
     trophySub: $('trophy-sub'),
     trophyStats: $('trophy-stats'),
@@ -921,7 +916,12 @@
 
   function applyDifficulty(diff) {
     runtime.difficulty = diff;
-    dom.diffBtns.forEach(b => b.classList.toggle('active', b.dataset.diff === diff));
+    curProjState().difficulty = diff;
+    dom.diffBtns.forEach(b => {
+      const active = b.dataset.diff === diff;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
     const pid = runtime.projectId;
     const ps = curProjState();
 
@@ -946,22 +946,100 @@
     syncDynamicUI();
   }
 
-  function openModal(idx) {
-    const proj = PROJECTS[runtime.projectId];
-    const s = proj.steps[idx] || proj.steps[0];
-    dom.modalTag.textContent = `${proj.icon} ${proj.name}`;
-    dom.modalEmoji.textContent = idx === 0 ? proj.welcomeEmoji : s.emoji;
-    dom.modalTitle.textContent = idx === 0 ? proj.welcomeTitle : s.modalTitle;
-    dom.modalDesc.textContent = idx === 0 ? proj.welcomeDesc : s.desc;
-    dom.btnModalGo.textContent = '开始挑战！ 🚀';
-    dom.btnModalQuick.classList.add('hidden');
-    dom.modalBackdrop.classList.remove('hidden');
+  const { icon, art } = Studio;
+  const activeDialog = () => document.querySelector('.modal-backdrop:not(.hidden)');
+  let lastFocus = null;
+  let lastTimerText = '';
+  let toastTimer = null;
+  const undoStack = [];
+
+  function showToast(text) {
+    const el = $('message');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.classList.remove('show'); }, 2200);
   }
 
-  function closeModal() {
-    dom.modalBackdrop.classList.add('hidden');
+  function rememberPaper() {
+    undoStack.push(runtime.paintDots.slice());
+    if (undoStack.length > 30) undoStack.shift();
+  }
+
+  function syncPaper() {
+    const isEmptyPainter = runtime.projectId === 'painter' && runtime.paintDots.length === 0;
+    const emptyEl = $('empty-art');
+    if (emptyEl) emptyEl.classList.toggle('hidden', !isEmptyPainter);
+    const undoBtn = $('btn-undo');
+    if (undoBtn) undoBtn.disabled = runtime.projectId !== 'painter' || undoStack.length === 0 || runtime.autoDrawing;
+  }
+
+  function undoPaint() {
+    if (runtime.projectId !== 'painter' || runtime.autoDrawing || undoStack.length === 0) return;
+    runtime.paintDots = undoStack.pop();
+    runtime.paintLast = null;
     sfx.play('pop');
-    if (!runtime.running) startGame(false);
+    syncPaper();
+    showToast('已撤销上一笔');
+  }
+
+  function showDialog(box) {
+    if (!activeDialog()) lastFocus = document.activeElement;
+    box.classList.remove('hidden');
+    $('app').setAttribute('inert', '');
+    const firstBtn = box.querySelector('button:not([disabled])');
+    if (firstBtn) firstBtn.focus({ preventScroll: true });
+  }
+  function hideDialog(box) {
+    if (!box || box.classList.contains('hidden')) return;
+    box.classList.add('hidden');
+    if (!activeDialog()) {
+      $('app').removeAttribute('inert');
+      if (lastFocus && lastFocus.isConnected && !lastFocus.classList.contains('hidden')) {
+        lastFocus.focus({ preventScroll: true });
+      }
+      lastFocus = null;
+    }
+  }
+  function closeAllDialogs() {
+    document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((b) => b.classList.add('hidden'));
+    $('app').removeAttribute('inert');
+    lastFocus = null;
+  }
+  function openModal() {
+    const pid = runtime.projectId;
+    const proj = PROJECTS[pid];
+    dom.modalEmoji.innerHTML = art(pid);
+    dom.modalTitle.textContent = proj.welcomeTitle;
+    dom.modalDesc.textContent = pid === 'painter' ? '选一支笔，在画板上按住拖动。画出的线越长，得到的星星就越多！' : proj.welcomeDesc;
+    dom.cardTip.textContent = pid === 'painter' ? '你还可以用「自动画花」画一朵彩虹花，在「我的规则积木」里设置花瓣数和每关目标。' : proj.steps[0].desc;
+    showDialog(dom.modalBackdrop);
+  }
+  function closeModal() { hideDialog(dom.modalBackdrop); }
+  function openRules() {
+    renderStepCard();
+    renderRules();
+    showDialog($('rules-backdrop'));
+  }
+  function closeRules() {
+    hideDialog($('rules-backdrop'));
+    renderStageToolStrip();
+    syncDynamicUI();
+  }
+
+  function replayWithRules() {
+    const pid = runtime.projectId;
+    stopGame();
+    closeAllDialogs();
+    runtime.score = 0;
+    clearRuntimeCanvasData();
+    if (pid === 'memory') initMemoryBoard();
+    if (pid === 'bubble') nextMathQuestion();
+    rulesKey = '';
+    renderStageToolStrip();
+    renderStepCard();
+    startGame(true);
   }
 
   function goToStep(idx, showPopup = false) {
@@ -985,12 +1063,13 @@
     runtime.fishClones = []; runtime.balloons = []; runtime.stars = [];
     runtime.fruits = []; runtime.carrots = []; runtime.butterflies = []; runtime.moles = [];
     runtime.paintDots = []; runtime.paintLast = null; runtime.paintTravel = 0;
+    undoStack.length = 0;
     runtime.fireworks = []; runtime.fwGlows = []; runtime.fwMeteor = null; runtime.fwCloud = { x: -160, y: 78, dir: 1 };
     runtime.mandalaStrokes = []; runtime.mandalaLast = null; runtime.mandalaTravel = 0;
     runtime.stamps = []; runtime.stampLastPos = null;
     runtime.stampQuestKind = 'flower'; runtime.stampQuestNeed = 5; runtime.stampQuestDone = 0;
     runtime.dotPicIdx = 0; runtime.dotNextIdx = 0; runtime.dotCompleted = false;
-    runtime.cakeItems = []; runtime.cakeCandlesLit = true;
+    runtime.cakeFlavorIdx = 0; runtime.cakeItems = []; runtime.cakeCandlesLit = true;
     runtime.cakeOrderIdx = 0; runtime.cakeOrderProgress = {};
     runtime.pixelGrid = {}; runtime.pixelTplIdx = 0;
     runtime.colorPageIdx = 0; runtime.colorFills = [{}, {}, {}, {}];
@@ -1003,20 +1082,25 @@
     runtime.rod = { hookY: HOOK_TOP_Y, angle: 0, casting: false };
     runtime.wandPos = { x: 0, y: 0, active: false };
     runtime.combo = 0; runtime.maxCombo = 0; runtime.lastHitAt = 0;
-    runtime.elapsedSec = 0; runtime.currentLevel = 1; runtime.levelScore = 0; runtime.levelAdvancing = false;
+    runtime.elapsedSec = 0; lastTimerText = '';
+    runtime.currentLevel = 1; runtime.levelScore = 0; runtime.levelAdvancing = false;
     runtime.levelBanner = { text: '', sub: '', until: 0 };
   }
 
-  function switchProject(projectId, showPopup = true) {
+  function switchProject(projectId) {
     if (!PROJECTS[projectId]) return;
     stopGame();
+    closeAllDialogs();
     runtime.projectId = projectId;
     runtime.category = PROJECTS[projectId].cat;
     runtime.score = 0;
     clearRuntimeCanvasData();
-    dom.trophyBackdrop.classList.add('hidden');
+    rulesKey = '';
     dom.canvasWrap.style.background = PROJECTS[projectId].stageBg;
-    dom.brandIcon.textContent = PROJECTS[projectId].icon;
+    dom.canvasWrap.dataset.game = projectId;
+    $('stage-mark').innerHTML = art(projectId === 'painter' ? 'palette' : projectId);
+    dom.canvas.setAttribute('aria-label', PROJECTS[projectId].name + '互动舞台');
+    runtime.difficulty = curProjState().difficulty || 'normal';
     renderStageToolStrip();
     renderStepCard();
     syncDynamicUI();
@@ -1024,13 +1108,9 @@
     if (projectId === 'memory') initMemoryBoard();
     if (projectId === 'bubble') nextMathQuestion();
 
-    const activeTab = dom.projectTabs.querySelector('.proj-tab-btn.active');
-    if (activeTab && activeTab.scrollIntoView) {
-      try { activeTab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch (e) {}
-    }
-
-    if (showPopup) openModal(0);
-    else startGame(false);
+    const activeTab = dom.projectTabs.querySelector('.active');
+    if (activeTab) dom.projectTabs.scrollLeft = activeTab.offsetLeft - (dom.projectTabs.clientWidth-activeTab.offsetWidth)/2;
+    startGame(false);
   }
 
   function openTrophy() {
@@ -1042,7 +1122,9 @@
     dom.trophySub.textContent = `「${proj.icon} ${proj.name}」全部 ${getTotalLevels(ps)} 关完美通关！总分 ${runtime.score}！`;
     dom.trophyStats.textContent = `⏱️ 本局用时 ${formatTime(runtime.elapsedSec)} · 🔥 最高 ${Math.max(1, runtime.maxCombo)} 连击`;
     dom.btnTrophyNextProj.textContent = `下一个：${nextProj.icon} ${nextProj.name}`;
-    dom.trophyBackdrop.classList.remove('hidden');
+    const dialog = activeDialog();
+    if (dialog) hideDialog(dialog);
+    showDialog(dom.trophyBackdrop);
   }
 
   /* =========================================================
@@ -1051,6 +1133,19 @@
   function renderStageToolStrip() {
     const pid = runtime.projectId;
     const strip = dom.stageToolStrip;
+    const titles = { painter:'魔法画笔',coloring:'涂色盘',pixel:'像素颜色',cake:'蛋糕配料',stamps:'印章图案',piano:'选择曲目',fireworks:'烟花样式',mandala:'对称样式' };
+    $('tool-section').classList.toggle('hidden', !titles[pid]);
+    $('tool-label').textContent = titles[pid] || '';
+    $('tools-title').textContent = pid === 'painter' ? '画板工具' : runtime.category === 'art' ? '创作工具' : '游戏设置';
+    $('game-note').classList.toggle('hidden', !!titles[pid] && !!sizeOptions[pid]);
+    $('game-note').textContent = PROJECTS[pid].steps[0].desc;
+    strip.dataset.game = pid;
+    const tools = sizeOptions[pid];
+    $('size-section').classList.toggle('hidden', !tools);
+    if (tools) {
+      $('size-label').textContent = tools[1];
+      Object.assign($('size-range'), {min:tools[2],max:tools[3],step:tools[4]||1});
+    }
     strip.innerHTML = '';
     strip.classList.add('hidden');
 
@@ -1060,7 +1155,11 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = `tool-chip${it.id === activeId ? ' active' : ''}`;
-        b.textContent = it.label;
+        b.setAttribute('aria-pressed',String(it.id===activeId));
+        if (pid==='painter' || pid==='stamps') {
+          b.innerHTML = art(it.id==='crown'?'cup':it.id) + '<span>' + it.label.split(' ').pop().replace(/笔$/, '') + '</span>';
+          b.setAttribute('aria-label',it.label.split(' ').pop());
+        } else b.textContent = it.label;
         b.addEventListener('click', () => { sfx.play('pop'); onPick(it.id); renderStageToolStrip(); });
         strip.appendChild(b);
       }
@@ -1073,6 +1172,8 @@
         b.type = 'button';
         b.className = `color-swatch-btn${sw.id === activeId ? ' active' : ''}`;
         b.title = sw.label;
+        b.setAttribute('aria-label', sw.id==='rainbow'?'彩虹色':sw.label);
+        b.setAttribute('aria-pressed', String(sw.id===activeId));
         if (sw.id === 'rainbow') { b.style.background = 'conic-gradient(#EF4444, #F59E0B, #22C55E, #38BDF8, #A855F7, #EC4899, #EF4444)'; b.textContent = '🌈'; }
         else if (sw.id === 'eraser') { b.style.background = '#FFFFFF'; b.textContent = '🧽'; }
         else b.style.background = sw.id;
@@ -1111,6 +1212,7 @@
 
     const inp = document.createElement('input');
     inp.type = 'number'; inp.step = opts.step || 'any'; inp.min = opts.min || 0.1; inp.max = opts.max || 200;
+    inp.setAttribute('aria-label', opts.prefix + (opts.suffix || ''));
     inp.placeholder = opts.placeholder || '填数字'; inp.value = ps[opts.stateKey];
     inp.className = `kblock-input${isPos(ps[opts.stateKey]) ? '' : ' empty'}`;
     line.appendChild(inp);
@@ -1143,7 +1245,7 @@
   function makeTryBtn(text, onClick) {
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'try-now-btn'; btn.textContent = text;
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', () => { closeRules(); onClick(); });
     return btn;
   }
 
@@ -1151,7 +1253,7 @@
     const proj = PROJECTS[runtime.projectId]; const ps = curProjState();
     const b = document.createElement('button');
     b.type = 'button'; b.id = 'final-giant-play'; b.className = 'giant-play-btn'; b.textContent = text;
-    b.addEventListener('click', () => { proj.fillDefaults(ps); renderStepCard(); startGame(true); });
+    b.addEventListener('click', () => { closeRules(); proj.fillDefaults(ps); replayWithRules(); });
     return b;
   }
 
@@ -1160,8 +1262,6 @@
     const proj = PROJECTS[pid];
     const ps = curProjState();
     const s = proj.steps[ps.step] || proj.steps[0];
-    dom.cardStepBadge.textContent = `第 ${ps.step + 1} 步 / 共 ${proj.steps.length} 步`;
-    dom.cardRoleBadge.textContent = s.roleBadge;
     dom.cardTitle.textContent = s.title;
     dom.stepBody.innerHTML = '';
 
@@ -1173,7 +1273,7 @@
 
     const buildScoreLevelGoalCard = (unit, p1, p2, p3) => buildNumberBlockCard({
       color: 'green', prefix: '每关拿满', suffix: `${unit}进下一关（共 3 关）`, stateKey: 'levelGoal', min: 5, max: 60, step: 2,
-      explain: '💡 右上角进度条满 100% 才过本关，连过 3 关赢奖杯！',
+      explain: '💡 舞台旁的进度条满 100% 才过本关，连过 3 关赢奖杯！',
       picks: [{ label: `${p1} ${unit}`, value: p1 }, { label: `${p2} ${unit}（标准）`, value: p2 }, { label: `${p3} ${unit}（学霸）`, value: p3 }],
     });
 
@@ -1256,27 +1356,50 @@
   /* =========================================================
      8. Lightweight Dynamic UI Sync
      ========================================================= */
+  const sizeOptions = {
+    painter: ['brushSize', '画笔粗细', 6, 38, 1],
+    coloring: ['sparkleCount', '闪星数量', 4, 32, 2],
+    mandala: ['penWidth', '荧光笔粗细', 4, 22, 1],
+    cake: ['toppingSize', '配料大小', 16, 44, 2],
+    stamps: ['stampSize', '印章大小', 16, 46, 2],
+    fireworks: ['burstSize', '烟花大小', 40, 115, 5],
+    dots: ['lineWidth', '连线粗细', 5, 20, 1],
+  };
+  const titles = { painter:'魔法彩虹画板' };
+  let shelfKey = '', rulesKey = '';
   function renderProjectShelf() {
-    let wonCount = 0;
-    for (const id of ALL_PROJECTS) if (projectStates[id].trophyShown) wonCount++;
-    dom.trophyCounter.textContent = `🏆 已通关 ${wonCount} / ${ALL_PROJECTS.length}`;
-
+    const won = ALL_PROJECTS.filter(id => projectStates[id].trophyShown);
+    const key = runtime.projectId + ':' + won.join();
+    if (shelfKey === key) return;
+    shelfKey = key;
+    dom.trophyCounter.textContent = `${won.length} / ${ALL_PROJECTS.length}`;
     const isArt = runtime.category === 'art';
-    dom.catArt.classList.toggle('active', isArt);
-    dom.catArt.setAttribute('aria-selected', String(isArt));
-    dom.catPlay.classList.toggle('active', !isArt);
-    dom.catPlay.setAttribute('aria-selected', String(!isArt));
-
+    [dom.catArt,dom.catPlay].forEach((b,i) => {
+      b.classList.toggle('active',isArt === !i);
+      b.setAttribute('aria-pressed',String(isArt === !i));
+    });
     const list = isArt ? ART_PROJECTS : PLAY_PROJECTS;
-    dom.projectTabs.innerHTML = '';
-    for (const id of list) {
-      const p = PROJECTS[id], ps = projectStates[id];
-      const btn = document.createElement('button'); btn.type = 'button';
-      btn.className = `proj-tab-btn${id === runtime.projectId ? ' active' : ''}`;
-      const badgeHtml = ps.trophyShown ? '<span class="proj-tab-badge">🏆</span>' : (NEW_BADGE_IDS.has(id) ? '<span class="proj-new-tag">新</span>' : '');
-      btn.innerHTML = `<span>${p.icon} ${p.name}</span>${badgeHtml}`;
-      btn.addEventListener('click', () => { if (id !== runtime.projectId) { sfx.play('pop'); switchProject(id, true); } });
-      dom.projectTabs.appendChild(btn);
+    const shelf = dom.projectTabs;
+    if (shelf.dataset.category !== runtime.category) {
+      shelf.innerHTML = '';
+      shelf.dataset.category = runtime.category;
+      shelf.style.setProperty('--count',list.length);
+      list.forEach(id => {
+        const b = document.createElement('button');
+        b.dataset.pid = id;
+        b.className = 'proj-tab-btn';
+        b.innerHTML = art(id) + `<span>${PROJECTS[id].name}</span><i class="selected-tick">${icon('check')}</i><i class="won">${art('cup')}</i>`;
+        b.addEventListener('click', () => {
+          if (id!==runtime.projectId) {sfx.play('pop'); switchProject(id);}
+        });
+        shelf.appendChild(b);
+      });
+    }
+    for (const b of shelf.children) {
+      const id = b.dataset.pid, active = id===runtime.projectId;
+      b.classList.toggle('active',active);
+      b.classList.toggle('passed',won.includes(id));
+      b.setAttribute('aria-pressed',String(active));
     }
   }
 
@@ -1299,17 +1422,20 @@
     dom.artControls.classList.add('hidden');
     dom.stageHint.classList.add('hidden');
 
-    if (pid === 'painter') { dom.btnArtMagic.textContent = '🌸 自动画彩虹花'; dom.btnArtClear.textContent = '🧹 清空画纸'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'coloring') { dom.btnArtMagic.textContent = '🌈 帮我涂一块'; dom.btnArtClear.textContent = '🎨 换一张画'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'cake') { dom.btnArtMagic.textContent = '🎉 吹蜡烛许愿！'; dom.btnArtClear.textContent = '🧁 换蛋糕口味'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'pixel') { dom.btnArtMagic.textContent = '✨ 换参考图案'; dom.btnArtClear.textContent = '🧹 清空画板'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'fireworks') { dom.btnArtMagic.textContent = '🎆 放一朵大烟花'; dom.btnArtClear.textContent = '🧹 清空夜空'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'mandala') { dom.btnArtMagic.textContent = '❄️ 自动画魔法雪花'; dom.btnArtClear.textContent = '🧹 清空魔镜'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'stamps') { dom.btnArtMagic.textContent = '✨ 撒一把贴纸'; dom.btnArtClear.textContent = '🧹 清空画本'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'dots') { dom.btnArtMagic.textContent = '💡 提示下一个点'; dom.btnArtClear.textContent = '🎨 换一幅画'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'piano') { dom.btnArtMagic.textContent = '🎵 听一遍示范'; dom.btnArtClear.textContent = '🎶 换首儿歌'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'memory') { dom.btnArtMagic.textContent = '💡 偷看提示'; dom.btnArtClear.textContent = '🔄 重新洗牌'; dom.artControls.classList.remove('hidden'); }
-    else if (pid === 'bubble') { dom.btnArtMagic.textContent = '💡 闪光提示'; dom.btnArtClear.textContent = '🔄 换一道题'; dom.artControls.classList.remove('hidden'); }
+    const labels = {
+      painter:['自动画花','清空'], coloring:['帮我涂一块','换一张画'], cake:['吹蜡烛许愿','换口味'],
+      pixel:['换参考图案','清空'], fireworks:['放大烟花','清空'], mandala:['自动画雪花','清空'],
+      stamps:['撒一把贴纸','清空'], dots:['提示下一个点','换一幅画'], piano:['听一遍示范','换首儿歌'],
+      memory:['偷看提示','重新洗牌'], bubble:['闪光提示','换一道题'],
+    };
+    if (labels[pid]) {
+      const [magic,clear] = labels[pid];
+      dom.btnArtMagic.innerHTML = icon('wand') + magic;
+      dom.btnArtClear.innerHTML = icon(clear==='清空'?'trash':'restart') + clear;
+      $('btn-save').classList.toggle('hidden',runtime.category!=='art');
+      $('btn-undo').classList.toggle('hidden',pid!=='painter');
+      dom.artControls.classList.remove('hidden');
+    }
     else if (pid === 'fishing') { dom.btnStageAction.textContent = '🎣 点我 或 按空格放钩（躲旧皮靴 -2！）'; dom.btnStageAction.classList.remove('hidden'); }
     else if (pid === 'bunny') { dom.btnStageAction.textContent = '🐰 点我跳高高（空中二段跳躲石头！）'; dom.btnStageAction.classList.remove('hidden'); }
     else if (pid === 'rocket') { dom.btnMoveLeft.textContent = '⬅️ 向左飞'; dom.btnMoveRight.textContent = '向右飞 ➡️'; dom.lrControls.classList.remove('hidden'); }
@@ -1319,18 +1445,12 @@
     else if (pid === 'mole') { dom.stageHint.textContent = '👆 闪电打地鼠和👑金鼠，别点🦔刺猬（-2分）！'; dom.stageHint.classList.remove('hidden'); }
   }
 
-  function syncDynamicUI() {
-    renderProjectShelf();
-
-    const pid = runtime.projectId;
-    const proj = PROJECTS[pid];
-    const ps = curProjState();
-    const lastIdx = proj.steps.length - 1;
-    dom.projectProgressLabel.textContent = proj.fullTitle;
-
+  function renderRules() {
+    const ps=curProjState(), proj=PROJECTS[runtime.projectId];
+    const lastIdx = proj.steps.length-1;
     dom.stepDots.innerHTML = '';
     proj.steps.forEach((s, idx) => {
-      const done = s.isDone(ps);
+      const done = idx < ps.step && s.isDone(ps);
       const btn = document.createElement('button'); btn.type = 'button';
       btn.className = `step-dot-btn${idx === ps.step ? ' current' : ''}${done ? ' done' : ''}`;
       btn.innerHTML = `<span class="step-dot-num">${done ? '✓' : (idx + 1)}</span><span>${s.short}</span>`;
@@ -1339,23 +1459,47 @@
     });
 
     dom.btnPrev.disabled = ps.step === 0;
-    dom.btnNext.disabled = ps.step === lastIdx;
-    dom.btnNext.textContent = ps.step === lastIdx ? '已到最后一步' : `下一个设置 →`;
+    dom.btnNext.textContent = ps.step === lastIdx ? '完成设置' : '下一步 →';
+    renderMyBlocks();
+  }
 
+  function syncDynamicUI() {
+    renderProjectShelf();
+    const pid = runtime.projectId, proj = PROJECTS[pid], ps=curProjState();
+    dom.projectProgressLabel.textContent = titles[pid] || proj.name;
+    const key=pid+':'+ps.step+':'+runtime.difficulty;
+    if (key!==rulesKey) {
+      rulesKey=key;
+      updateStageActionBar();
+      dom.diffBtns.forEach(b=> {
+        const active=b.dataset.diff===runtime.difficulty;
+        b.classList.toggle('active',active);
+        b.setAttribute('aria-pressed',String(active));
+      });
+    }
+    const opt = sizeOptions[pid];
+    if (opt) {
+      const slider = $('size-range');
+      const rawVal = Number(ps[opt[0]]);
+      const clampedVal = Number.isFinite(rawVal) ? Math.max(opt[2], Math.min(opt[3], rawVal)) : opt[2];
+      slider.value = clampedVal;
+      $('size-value').textContent = String(Number.isFinite(rawVal) ? rawVal : clampedVal);
+      const pct = Math.max(0, Math.min(100, (100 * (clampedVal - opt[2])) / Math.max(1, opt[3] - opt[2])));
+      slider.style.setProperty('--fill', pct + '%');
+    }
     const lv = runtime.currentLevel;
     const totLv = getTotalLevels(ps);
-    dom.levelPill.textContent = `第 ${lv} / ${totLv} 关`;
-    dom.levelPill.className = `level-pill${lv === 2 ? ' lv2' : (lv >= 3 ? ' lv3' : '')}`;
-    dom.timerPill.textContent = `⏱️ ${formatTime(runtime.elapsedSec)}`;
-
-    dom.cardTip.textContent = ps.trophyShown
-      ? '🏆 太厉害啦！全部关卡完美通关！点「🔥 再玩一关」或切换其他游戏继续挑战！'
-      : `✨ ${proj.welcomeDesc}`;
-
+    dom.levelPill.textContent = `第 ${lv} 关`;
+    $('level-total').textContent = `/ 共 ${totLv} 关`;
+    dom.timerPill.textContent = formatTime(runtime.elapsedSec);
     const prog = getCurrentLevelProgress();
-    dom.scoreLabel.textContent = proj.scoreLabel;
+    dom.scoreLabel.textContent = '总分';
     dom.scoreNum.textContent = runtime.score;
-    dom.scoreGoalTxt.textContent = `· 本关进度 ${prog.cur}/${prog.max} ${prog.unit}`;
+    dom.scoreGoalTxt.textContent = `${prog.cur} / ${prog.max}`;
+    const meter = $('level-meter');
+    meter.setAttribute('aria-valuemax', prog.max);
+    meter.setAttribute('aria-valuenow', prog.cur);
+    $('meter-fill').style.width = (100*Math.min(1,prog.cur / Math.max(prog.max,1)))+'%';
     if (runtime.combo >= 2 && performance.now() - runtime.lastHitAt <= 5000) {
       dom.comboPill.textContent = `🔥 ${runtime.combo}连击!`;
       dom.comboPill.classList.remove('hidden');
@@ -1363,7 +1507,6 @@
       dom.comboPill.classList.add('hidden');
     }
 
-    dom.stageDot.className = `stage-dot${runtime.running ? ' running' : ''}`;
     const statusMap = {
       painter: `第 ${lv} 关 · 5 种魔法笔自由创作！`,
       coloring: `第 ${lv} 关 · 涂满整张 ${COLORING_PAGES[runtime.colorPageIdx].name}`,
@@ -1384,17 +1527,16 @@
       butterfly: `第 ${lv} 关 · 捉蝶王，避开巡逻蜜蜂！`,
       mole: `第 ${lv} 关 · 快打金鼠，别碰刺猬！`,
     };
-    dom.stageStatusText.textContent = runtime.running ? statusMap[pid] : '已暂停 · 点画布或绿色按钮继续！';
+    dom.stageStatusText.textContent = ps.trophyShown ? '太棒了，你已全部通关！' : pid==='painter' ? `画画收集 ${prog.max} 颗星星就能过关！` : statusMap[pid].replace(/^.*?· /, '');
     dom.btnPlay.classList.toggle('hidden', runtime.running);
     dom.btnStop.classList.toggle('hidden', !runtime.running);
-
-    updateStageActionBar();
-    renderMyBlocks();
+    $('pause-cover').classList.toggle('hidden',runtime.running);
+    syncPaper();
+    if (!$('rules-backdrop').classList.contains('hidden')) renderRules();
+    else dom.blocksCountPill.textContent = proj.buildBlocks(ps).length + ' 块';
   }
 
-  /* =========================================================
-     9. Live Multi-Game & Art Runtime Engine
-     ========================================================= */
+  // Live multi-game runtime
   const FISH_PALETTES = [
     { body: '#FB923C', fin: '#EA580C', stripe: '#FFFFFF' },
     { body: '#F472B6', fin: '#DB2777', stripe: '#FDF2F8' },
@@ -1459,7 +1601,7 @@
       if (runtime.paintDots.length > 1800) runtime.paintDots.shift();
     }
 
-    runtime.wandPos = { x: lx, y: ly, active: true };
+    syncPaper();
     if (countScore && runtime.running) {
       runtime.paintTravel += runtime.paintLast ? dist : 20;
       if (runtime.paintTravel >= 58) {
@@ -1476,6 +1618,7 @@
     if (runtime.projectId !== 'painter' || runtime.autoDrawing) return;
     if (!runtime.running && !allowEvenIdle) return;
     const petals = Math.max(3, Math.min(18, Math.round(Number(projectStates.painter.petalCount) || 8)));
+    rememberPaper();
     const id = runtime.runId; runtime.autoDrawing = true;
     const cx = -55 + Math.random() * 110, cy = -10 + Math.random() * 55;
     runtime.paintLast = null; sfx.play('ok');
@@ -1483,7 +1626,8 @@
       const ang = t * Math.PI * 2, rad = 20 + 66 * Math.abs(Math.sin((petals * ang) / 2));
       addPaintSegment(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, runtime.running);
     });
-    runtime.paintLast = null; runtime.autoDrawing = false; spawnParticles(cx, cy, 'confetti', 18);
+    if (id !== runtime.runId) return;
+    runtime.paintLast = null; runtime.autoDrawing = false; syncPaper(); spawnParticles(cx, cy, 'confetti', 18);
   }
 
   /* --- Art 2: Fairy-Tale Coloring Book (Advances ONLY when ALL regions of current page are colored!) --- */
@@ -2210,15 +2354,15 @@
   }
 
   /* --- Art 1: Rainbow Painter --- */
-  function drawPainterScene(w, h, t) {
-    ctx.fillStyle = '#FFFDF7'; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#E2E8F0';
-    for (let x = 28; x < w; x += 36) for (let y = 28; y < h; y += 36) { ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill(); }
-    const sc = w / STAGE_W;
-    if (runtime.paintDots.length === 0) {
-      ctx.save(); ctx.fillStyle = '#64748B'; ctx.font = `800 ${Math.round(16 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`; ctx.textAlign = 'center';
-      ctx.fillText('✨ 切换上方 5 种魔法笔，尽情创作大画作吧！', w / 2, h * 0.5); ctx.restore();
+  function drawPainterScene(w, h, t, exporting=false) {
+    ctx.fillStyle = '#fffefb'; ctx.fillRect(0, 0, w, h);
+    if (!exporting) {
+      ctx.fillStyle = '#d7dfeb';
+      for (let x=16; x<w; x+=32) for (let y=16; y<h; y+=32) {
+        ctx.beginPath(); ctx.arc(x,y,1.5,0,Math.PI*2); ctx.fill();
+      }
     }
+    const sc = w / STAGE_W;
     for (const d of runtime.paintDots) {
       const c = toCanvas(d.x, d.y), r = d.r * sc;
       if (d.shape === 'star') drawFiveStar(c.x, c.y, r * 1.15, d.color, null, 0);
@@ -2232,12 +2376,6 @@
         ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(c.x - r * 0.25, c.y - r * 0.25, r * 0.28, 0, Math.PI * 2); ctx.fill();
       } else { ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill(); }
     }
-    const wx = runtime.wandPos.active ? runtime.wandPos.x : Math.sin(t * 2) * 35;
-    const wy = runtime.wandPos.active ? runtime.wandPos.y : Math.cos(t * 2.4) * 20;
-    const wc = toCanvas(wx, wy);
-    ctx.save(); ctx.strokeStyle = '#EC4899'; ctx.lineWidth = 4.5 * sc; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(wc.x + 6 * sc, wc.y + 6 * sc); ctx.lineTo(wc.x + 26 * sc, wc.y + 26 * sc); ctx.stroke();
-    ctx.lineWidth = 2 * sc; drawFiveStar(wc.x, wc.y, 12 * sc, '#FDE047', '#F59E0B', t * 2); ctx.restore();
   }
 
   /* --- Art 2: Coloring Book --- */
@@ -2270,20 +2408,22 @@
   }
 
   /* --- Art 3: Cake Decorator --- */
-  function drawCakeScene(w, h, t) {
+  function drawCakeScene(w, h, t, exporting = false) {
     const sc = w / STAGE_W;
     const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#FFF1F2'); bg.addColorStop(0.7, '#FFE4E6'); bg.addColorStop(1, '#FDE68A');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
 
-    const order = CAKE_ORDERS[runtime.cakeOrderIdx % CAKE_ORDERS.length];
-    const flMatch = runtime.cakeFlavorIdx === order.flavorIdx;
-    const reqText = order.req.map(r => `${r.icon}${Math.min(r.need, runtime.cakeOrderProgress[r.id] || 0)}/${r.need}`).join(' ');
-    ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.strokeStyle = flMatch ? '#22C55E' : '#F472B6'; ctx.lineWidth = 2.4 * sc;
-    ctx.beginPath(); traceRoundRect(ctx, 12 * sc, 12 * sc, 266 * sc, 44 * sc, 12 * sc); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = flMatch ? '#15803D' : '#BE185D'; ctx.font = `900 ${Math.round(11.5 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    ctx.textAlign = 'left'; ctx.fillText(`📋 ${order.title} · 需${CAKE_FLAVORS[order.flavorIdx].name}底${flMatch ? '✓' : '（请换口味）'}`, 20 * sc, 27 * sc);
-    ctx.fillStyle = '#0F172A'; ctx.font = `900 ${Math.round(12.5 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    ctx.fillText(`${reqText}  (+6分)`, 20 * sc, 45 * sc); ctx.restore();
+    if (!exporting) {
+      const order = CAKE_ORDERS[runtime.cakeOrderIdx % CAKE_ORDERS.length];
+      const flMatch = runtime.cakeFlavorIdx === order.flavorIdx;
+      const reqText = order.req.map(r => `${r.icon}${Math.min(r.need, runtime.cakeOrderProgress[r.id] || 0)}/${r.need}`).join(' ');
+      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.strokeStyle = flMatch ? '#22C55E' : '#F472B6'; ctx.lineWidth = 2.4 * sc;
+      ctx.beginPath(); traceRoundRect(ctx, 12 * sc, 12 * sc, 266 * sc, 44 * sc, 12 * sc); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = flMatch ? '#15803D' : '#BE185D'; ctx.font = `900 ${Math.round(11.5 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      ctx.textAlign = 'left'; ctx.fillText(`📋 ${order.title} · 需${CAKE_FLAVORS[order.flavorIdx].name}底${flMatch ? '✓' : '（请换口味）'}`, 20 * sc, 27 * sc);
+      ctx.fillStyle = '#0F172A'; ctx.font = `900 ${Math.round(12.5 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      ctx.fillText(`${reqText}  (+6分)`, 20 * sc, 45 * sc); ctx.restore();
+    }
 
     ctx.fillStyle = '#FCD34D'; ctx.fillRect(0, h * 0.78, w, h * 0.22);
     ctx.fillStyle = '#F59E0B'; ctx.fillRect(0, h * 0.78, w, 5 * sc);
@@ -2340,11 +2480,11 @@
   }
 
   /* --- Art 4: Pixel Art Board --- */
-  function drawPixelScene(w, h) {
+  function drawPixelScene(w, h, exporting = false) {
     ctx.fillStyle = '#F1F5F9'; ctx.fillRect(0, 0, w, h);
     const sc = w / STAGE_W, boardW = PIXEL_COLS * PIXEL_CELL, boardH = PIXEL_ROWS * PIXEL_CELL;
     const x0 = -boardW / 2, yTop = boardH / 2 - 4, tpl = PIXEL_TEMPLATES[runtime.pixelTplIdx], guideMap = {};
-    if (runtime.pixelShowGuide) for (const [c, r, col] of tpl.cells) guideMap[`${c},${r}`] = col;
+    if (runtime.pixelShowGuide && !exporting) for (const [c, r, col] of tpl.cells) guideMap[`${c},${r}`] = col;
 
     const fr = toCanvas(x0 - 8, yTop + 8);
     ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 3 * sc;
@@ -2354,7 +2494,7 @@
       for (let c = 0; c < PIXEL_COLS; c++) {
         const key = `${c},${r}`, tl = toCanvas(x0 + c * PIXEL_CELL + 2, yTop - r * PIXEL_CELL - 2), sz = (PIXEL_CELL - 4) * sc;
         const filled = runtime.pixelGrid[key], guide = guideMap[key];
-        const wrongColor = filled && guide && filled !== guide;
+        const wrongColor = !exporting && filled && guide && filled !== guide;
         ctx.fillStyle = filled || '#F8FAFC';
         ctx.strokeStyle = wrongColor ? '#EF4444' : (filled ? 'rgba(15,23,42,0.14)' : '#E2E8F0');
         ctx.lineWidth = (wrongColor ? 2.4 : 1.6) * sc;
@@ -2366,7 +2506,7 @@
   }
 
   /* --- Art 5: Night Sky Fireworks --- */
-  function drawFireworksScene(w, h, t) {
+  function drawFireworksScene(w, h, t, exporting = false) {
     const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#070B1E'); bg.addColorStop(0.65, '#171C42'); bg.addColorStop(1, '#271D4E');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     const sc = w / STAGE_W;
@@ -2378,39 +2518,51 @@
     ctx.fillStyle = '#FEF08A'; ctx.beginPath(); ctx.arc(w * 0.12, h * 0.16, 24 * sc, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#0D1330'; ctx.beginPath(); ctx.arc(w * 0.135, h * 0.145, 20 * sc, 0, Math.PI * 2); ctx.fill();
 
-    if (runtime.running) {
+    if (runtime.running && !exporting) {
       runtime.fwCloud.x += runtime.fwCloud.dir * 1.1 * levelSpeedMult();
       if (runtime.fwCloud.x > 180) runtime.fwCloud.dir = -1;
       if (runtime.fwCloud.x < -180) runtime.fwCloud.dir = 1;
     }
-    const cc = toCanvas(runtime.fwCloud.x, runtime.fwCloud.y);
-    ctx.save(); ctx.fillStyle = '#334155'; ctx.strokeStyle = '#64748B'; ctx.lineWidth = 2 * sc;
-    ctx.beginPath(); ctx.arc(cc.x - 16 * sc, cc.y + 4 * sc, 16 * sc, 0, Math.PI * 2); ctx.arc(cc.x, cc.y - 4 * sc, 20 * sc, 0, Math.PI * 2); ctx.arc(cc.x + 18 * sc, cc.y + 4 * sc, 15 * sc, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.moveTo(cc.x + 2 * sc, cc.y - 4 * sc); ctx.lineTo(cc.x - 6 * sc, cc.y + 8 * sc); ctx.lineTo(cc.x + 1 * sc, cc.y + 8 * sc); ctx.lineTo(cc.x - 4 * sc, cc.y + 18 * sc); ctx.lineTo(cc.x + 8 * sc, cc.y + 4 * sc); ctx.lineTo(cc.x + 1 * sc, cc.y + 4 * sc); ctx.closePath(); ctx.fill();
-    ctx.restore();
+    if (!exporting) {
+      const cc = toCanvas(runtime.fwCloud.x, runtime.fwCloud.y);
+      ctx.save(); ctx.fillStyle = '#334155'; ctx.strokeStyle = '#64748B'; ctx.lineWidth = 2 * sc;
+      ctx.beginPath(); ctx.arc(cc.x - 16 * sc, cc.y + 4 * sc, 16 * sc, 0, Math.PI * 2); ctx.arc(cc.x, cc.y - 4 * sc, 20 * sc, 0, Math.PI * 2); ctx.arc(cc.x + 18 * sc, cc.y + 4 * sc, 15 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.moveTo(cc.x + 2 * sc, cc.y - 4 * sc); ctx.lineTo(cc.x - 6 * sc, cc.y + 8 * sc); ctx.lineTo(cc.x + 1 * sc, cc.y + 8 * sc); ctx.lineTo(cc.x - 4 * sc, cc.y + 18 * sc); ctx.lineTo(cc.x + 8 * sc, cc.y + 4 * sc); ctx.lineTo(cc.x + 1 * sc, cc.y + 4 * sc); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
 
     if (runtime.fwMeteor) {
       const m = runtime.fwMeteor;
-      m.trail.push({ x: m.x, y: m.y }); if (m.trail.length > 14) m.trail.shift();
-      m.x += m.vx; m.y += m.vy;
-      if (Math.abs(m.x) > 265) runtime.fwMeteor = null;
+      if (!exporting) {
+        m.trail.push({ x: m.x, y: m.y }); if (m.trail.length > 14) m.trail.shift();
+        m.x += m.vx; m.y += m.vy;
+      }
+      if (!exporting && Math.abs(m.x) > 265) runtime.fwMeteor = null;
       else {
         ctx.save(); ctx.strokeStyle = 'rgba(253, 224, 71, 0.8)'; ctx.lineWidth = 4 * sc; ctx.lineCap = 'round';
         ctx.beginPath(); m.trail.forEach((pt, idx) => { const p = toCanvas(pt.x, pt.y); if (idx === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); }); ctx.stroke();
         const mc = toCanvas(m.x, m.y);
         drawFiveStar(mc.x, mc.y, 14 * sc, '#FEF08A', '#F59E0B', t * 5);
-        ctx.fillStyle = '#FEF08A'; ctx.font = `900 ${Math.round(11 * sc)}px -apple-system, sans-serif`; ctx.textAlign = 'center';
-        ctx.fillText('点我+4!', mc.x, mc.y - 18 * sc); ctx.restore();
+        if (!exporting) {
+          ctx.fillStyle = '#FEF08A'; ctx.font = `900 ${Math.round(11 * sc)}px -apple-system, sans-serif`; ctx.textAlign = 'center';
+          ctx.fillText('点我+4!', mc.x, mc.y - 18 * sc);
+        }
+        ctx.restore();
       }
     }
 
     for (const g of runtime.fwGlows) { const c = toCanvas(g.x, g.y); ctx.save(); ctx.globalAlpha = g.alpha * 0.25; ctx.fillStyle = g.color; ctx.beginPath(); ctx.arc(c.x, c.y, g.r * sc, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
     for (let i = runtime.fireworks.length - 1; i >= 0; i--) {
-      const fw = runtime.fireworks[i]; fw.life -= 0.013;
-      if (fw.life <= 0) { runtime.fireworks.splice(i, 1); continue; }
+      const fw = runtime.fireworks[i];
+      if (!exporting) {
+        fw.life -= 0.013;
+        if (fw.life <= 0) { runtime.fireworks.splice(i, 1); continue; }
+      }
       for (const r of fw.rays) {
-        r.trail.push({ x: r.x, y: r.y }); if (r.trail.length > 7) r.trail.shift();
-        r.x += r.vx; r.y += r.vy; r.vx *= 0.965; r.vy = r.vy * 0.965 - 0.05;
+        if (!exporting) {
+          r.trail.push({ x: r.x, y: r.y }); if (r.trail.length > 7) r.trail.shift();
+          r.x += r.vx; r.y += r.vy; r.vx *= 0.965; r.vy = r.vy * 0.965 - 0.05;
+        }
         ctx.save(); ctx.globalAlpha = Math.max(0, fw.life); ctx.strokeStyle = r.color; ctx.lineWidth = 3 * sc; ctx.lineCap = 'round';
         if (r.trail.length > 1) { ctx.beginPath(); r.trail.forEach((pt, idx) => { const p = toCanvas(pt.x, pt.y); if (idx === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); }); ctx.stroke(); }
         const head = toCanvas(r.x, r.y); ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(head.x, head.y, 2.8 * sc, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -2426,14 +2578,16 @@
   }
 
   /* --- Art 6: Kaleidoscope Mandala --- */
-  function drawMandalaScene(w, h, t) {
+  function drawMandalaScene(w, h, t, exporting = false) {
     const bg = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.56);
     bg.addColorStop(0, '#312E81'); bg.addColorStop(0.6, '#1E1B4B'); bg.addColorStop(1, '#0F172A');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     const sc = w / STAGE_W, cx = w / 2, cy = h / 2, slices = Math.max(3, Math.min(16, Math.round(Number(projectStates.mandala.mirrorCount) || 8)));
-    ctx.save(); ctx.strokeStyle = 'rgba(165, 180, 252, 0.2)'; ctx.lineWidth = 1.5;
-    for (let i = 0; i < slices; i++) { const a = (Math.PI * 2 * i) / slices; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * w * 0.45, cy + Math.sin(a) * w * 0.45); ctx.stroke(); }
-    ctx.beginPath(); ctx.arc(cx, cy, h * 0.43, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    if (!exporting) {
+      ctx.save(); ctx.strokeStyle = 'rgba(165, 180, 252, 0.2)'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < slices; i++) { const a = (Math.PI * 2 * i) / slices; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * w * 0.45, cy + Math.sin(a) * w * 0.45); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(cx, cy, h * 0.43, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
     ctx.save(); ctx.translate(cx, cy); ctx.lineCap = 'round';
     for (const st of runtime.mandalaStrokes) {
       const px1 = st.x1 * sc, py1 = -st.y1 * sc, px2 = st.x2 * sc, py2 = -st.y2 * sc;
@@ -2457,15 +2611,17 @@
     else { ['#F87171', '#FBBF24', '#4ADE80', '#38BDF8', '#C084FC'].forEach((col, i) => { ctx.strokeStyle = col; ctx.lineWidth = r * 0.16; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, r * 0.32, r * (0.94 - i * 0.15), Math.PI, 0); ctx.stroke(); }); }
     ctx.restore();
   }
-  function drawStampsScene(w, h, t) {
+  function drawStampsScene(w, h, t, exporting = false) {
     drawMeadowBackdrop(w, h, t);
     const sc = w / STAGE_W, now = performance.now();
-    const qObj = STAMP_OPTIONS.find(o => o.id === runtime.stampQuestKind) || STAMP_OPTIONS[0];
-    ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2.4 * sc;
-    ctx.beginPath(); traceRoundRect(ctx, 12 * sc, 12 * sc, 218 * sc, 36 * sc, 12 * sc); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#0369A1'; ctx.font = `900 ${Math.round(13 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(`✨ 任务：贴 ${qObj.label} ${runtime.stampQuestDone}/${runtime.stampQuestNeed} (+5)`, 20 * sc, 30 * sc); ctx.restore();
+    if (!exporting) {
+      const qObj = STAMP_OPTIONS.find(o => o.id === runtime.stampQuestKind) || STAMP_OPTIONS[0];
+      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2.4 * sc;
+      ctx.beginPath(); traceRoundRect(ctx, 12 * sc, 12 * sc, 218 * sc, 36 * sc, 12 * sc); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0369A1'; ctx.font = `900 ${Math.round(13 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(`✨ 任务：贴 ${qObj.label} ${runtime.stampQuestDone}/${runtime.stampQuestNeed} (+5)`, 20 * sc, 30 * sc); ctx.restore();
+    }
     for (const st of runtime.stamps) {
       const c = toCanvas(st.x, st.y), age = Math.min(1, (now - st.born) / 220), bounce = age < 1 ? (0.4 + 0.75 * Math.sin(age * Math.PI * 0.72)) : 1;
       drawStampVector(st.kind, c.x, c.y, st.size * sc * bounce, st.tilt, st.hue);
@@ -2473,20 +2629,22 @@
   }
 
   /* --- Art 8: Connect-the-Dots --- */
-  function drawDotsScene(w, h, t) {
+  function drawDotsScene(w, h, t, exporting = false) {
     ctx.fillStyle = '#FFFDF5'; ctx.fillRect(0, 0, w, h);
     const sc = w / STAGE_W;
     ctx.strokeStyle = '#FDE68A'; ctx.lineWidth = 10 * sc; ctx.strokeRect(8 * sc, 8 * sc, w - 16 * sc, h - 16 * sc);
     const pic = DOT_PICTURES[runtime.dotPicIdx % DOT_PICTURES.length], pts = pic.pts;
     const lw = Math.max(4, Math.min(20, Number(projectStates.dots.lineWidth) || 10)) * sc;
 
-    ctx.save(); ctx.fillStyle = '#FEF3C7'; ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2 * sc;
-    ctx.beginPath(); traceRoundRect(ctx, 18 * sc, 16 * sc, 182 * sc, 34 * sc, 12 * sc); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#B45309'; ctx.font = `800 ${Math.round(13 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(runtime.dotCompleted ? `🎨 ${pic.name}` : (runtime.currentLevel >= 2 ? `🔍 无虚线 · 找数字 ${runtime.dotNextIdx + 1}` : `❓ 连线中 · 找数字 ${runtime.dotNextIdx + 1}`), 109 * sc, 33 * sc); ctx.restore();
+    if (!exporting) {
+      ctx.save(); ctx.fillStyle = '#FEF3C7'; ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2 * sc;
+      ctx.beginPath(); traceRoundRect(ctx, 18 * sc, 16 * sc, 182 * sc, 34 * sc, 12 * sc); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#B45309'; ctx.font = `800 ${Math.round(13 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(runtime.dotCompleted ? `🎨 ${pic.name}` : (runtime.currentLevel >= 2 ? `🔍 无虚线 · 找数字 ${runtime.dotNextIdx + 1}` : `❓ 连线中 · 找数字 ${runtime.dotNextIdx + 1}`), 109 * sc, 33 * sc); ctx.restore();
+    }
 
-    if (runtime.currentLevel === 1) {
+    if (runtime.currentLevel === 1 && !exporting) {
       ctx.save(); ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)'; ctx.lineWidth = 2.4 * sc; ctx.setLineDash([7 * sc, 7 * sc]);
       ctx.beginPath(); pts.forEach(([px, py], i) => { const c = toCanvas(px, py); if (i === 0) ctx.moveTo(c.x, c.y); else ctx.lineTo(c.x, c.y); }); ctx.closePath(); ctx.stroke(); ctx.restore();
     }
@@ -2829,26 +2987,6 @@
   }
 
   /* --- Top-Right Honest 0%->100% Per-Level Progress Scoreboard --- */
-  function drawScoreboard(w) {
-    const proj = PROJECTS[runtime.projectId], sc = w / STAGE_W;
-    const prog = getCurrentLevelProgress();
-    const label = `第${runtime.currentLevel}关 · ${prog.cur}/${prog.max}${prog.unit}`;
-    const bw = 136 * sc, bh = 44 * sc, bx = w - bw - 12 * sc, by = 12 * sc;
-    ctx.save(); ctx.fillStyle = 'rgba(255,251,235,0.96)'; ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2.4 * sc;
-    ctx.beginPath(); traceRoundRect(ctx, bx, by, bw, bh, 12 * sc); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#B45309'; ctx.font = `900 ${Math.round(12.5 * sc)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, bx + bw / 2, by + 15 * sc);
-
-    const pct = prog.max > 0 ? Math.min(1, prog.cur / prog.max) : 0;
-    const px = bx + 10 * sc, py = by + 28 * sc, pw = bw - 20 * sc, ph = 8 * sc;
-    ctx.fillStyle = '#FDE68A'; ctx.beginPath(); traceRoundRect(ctx, px, py, pw, ph, 4 * sc); ctx.fill();
-    if (pct > 0) {
-      ctx.fillStyle = pct >= 1 ? '#22C55E' : (runtime.currentLevel >= 3 ? '#EC4899' : (runtime.currentLevel === 2 ? '#F97316' : '#F59E0B'));
-      ctx.beginPath(); traceRoundRect(ctx, px, py, Math.max(ph, pw * pct), ph, 4 * sc); ctx.fill();
-    }
-    ctx.restore();
-  }
-
   function drawLevelBanner(w, h) {
     if (performance.now() > runtime.levelBanner.until || !runtime.levelBanner.text) return;
     const sc = w / STAGE_W, bw = 296 * sc, bh = 62 * sc, bx = (w - bw) / 2, by = h * 0.36;
@@ -2971,73 +3109,101 @@
     }
   }
 
-  let lastTimerText = '';
+  function drawCurrentScene(w, h, t, exporting = false) {
+    const pid = runtime.projectId, ps = curProjState();
+    if (pid === 'painter') drawPainterScene(w, h, t, exporting);
+    else if (pid === 'coloring') drawColoringScene(w, h);
+    else if (pid === 'cake') drawCakeScene(w, h, t, exporting);
+    else if (pid === 'pixel') drawPixelScene(w, h, exporting);
+    else if (pid === 'fireworks') drawFireworksScene(w, h, t, exporting);
+    else if (pid === 'mandala') drawMandalaScene(w, h, t, exporting);
+    else if (pid === 'stamps') drawStampsScene(w, h, t, exporting);
+    else if (pid === 'dots') drawDotsScene(w, h, t, exporting);
+    else if (pid === 'piano') drawPianoScene(w, h, t);
+    else if (pid === 'memory') drawMemoryScene(w, h);
+    else if (pid === 'bubble') drawBubbleMathScene(w, h, t);
+    else if (pid === 'fishing') {
+      drawIslandBackdrop(w, h, t);
+      const alive = runtime.fishClones.filter(f => f.alive);
+      if (alive.length === 0) drawFish(-125, -68, 95, FISH_PALETTES[0], 0, t, false);
+      for (const f of alive) { if (f.bad) drawOldBoot(f.x, f.y, f.phase, t); else drawFish(f.x, f.y, f.size, { body: f.color, fin: f.fin, stripe: f.stripe }, f.phase, t, f.golden); }
+      drawBoatAndRod(t);
+    } else if (pid === 'balloon') {
+      drawMeadowBackdrop(w, h, t);
+      const r = Math.max(18, Math.min(48, Number(ps.balloonSize) || 28));
+      const alive = runtime.balloons.filter(b => b.alive);
+      if (alive.length === 0) { drawBalloonSprite(-90, -10, r, BALLOON_COLORS[0], 0, t); drawBalloonSprite(0, 22, r, BALLOON_COLORS[2], 1.7, t, 'rainbow'); drawBalloonSprite(95, -16, r, BALLOON_COLORS[1], 3.1, t); }
+      for (const b of alive) drawBalloonSprite(b.x, b.y, r, b.color, b.phase, t, b.special);
+    } else if (pid === 'rocket') {
+      drawSpaceBackdrop(w, h, t);
+      const alive = runtime.stars.filter(s => s.alive);
+      if (alive.length === 0) { drawStarSprite(-110, 62, 20, t, false); drawStarSprite(95, 36, 23, -t, true); }
+      for (const s of alive) drawStarSprite(s.x, s.y, s.size, s.rot, s.golden, s.bad);
+      drawRocketSprite(runtime.rocketX, t);
+    } else if (pid === 'bunny') {
+      drawMeadowBackdrop(w, h, t, { rainbow: true });
+      const alive = runtime.carrots.filter(c => c.alive);
+      if (alive.length === 0) drawCarrotSprite(105, -24, 0, t, true);
+      for (const c of alive) drawCarrotSprite(c.x, c.y, c.phase, t, c.golden, c.bad);
+      drawBunnySprite(BUNNY_X, runtime.bunnyY, t);
+    } else if (pid === 'orchard') {
+      drawMeadowBackdrop(w, h, t, { orchardTrees: true });
+      const alive = runtime.fruits.filter(f => f.alive);
+      if (alive.length === 0) { drawFruitSprite(-85, 45, 'apple', -0.1); drawFruitSprite(75, 25, 'pineapple', 0.12); }
+      for (const fr of alive) drawFruitSprite(fr.x, fr.y, fr.kind, fr.rot);
+      drawBasketSprite(runtime.basketX);
+    } else if (pid === 'butterfly') {
+      drawMeadowBackdrop(w, h, t, { flowers: true });
+      const r = Math.max(18, Math.min(40, Number(ps.butterflySize) || 25));
+      const alive = runtime.butterflies.filter(b => b.alive);
+      if (alive.length === 0) { drawButterflySprite(-80, 35, r, BUTTERFLY_PALETTES[0].wing, BUTTERFLY_PALETTES[0].spot, 0, t); drawButterflySprite(75, 10, r, '#FDE047', '#F43F5E', 2.2, t, true); }
+      for (const bf of alive) drawButterflySprite(bf.x, bf.y, r, bf.wing, bf.spot, bf.phase, t, bf.golden, bf.bad);
+    } else drawMoleScene(w, h, t);
+  }
+
+  function saveArtwork() {
+    const pid = runtime.projectId;
+    const w = dom.canvas.width, h = dom.canvas.height, t = performance.now() / 1000;
+    ctx.clearRect(0, 0, w, h);
+    drawCurrentScene(w, h, t, true);
+    let url = '';
+    try {
+      url = dom.canvas.toDataURL('image/png');
+    } catch (err) {
+      showToast('导出失败，请重试');
+      return;
+    } finally {
+      ctx.clearRect(0, 0, w, h);
+      drawCurrentScene(w, h, t, false);
+      drawFX();
+      drawLevelBanner(w, h);
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${PROJECTS[pid].name}-作品.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    sfx.play('ok');
+    showToast('作品已保存为 PNG 图片！');
+  }
+
   function renderFrame(now) {
     try {
       const dt = runtime.lastFrameMs ? Math.min(0.25, (now - runtime.lastFrameMs) / 1000) : 0;
       runtime.lastFrameMs = now;
-      const modalOpen = !dom.modalBackdrop.classList.contains('hidden') || !dom.trophyBackdrop.classList.contains('hidden');
+      const modalOpen = !!activeDialog();
       if (runtime.running && !modalOpen) {
         runtime.elapsedSec += dt;
-        const txt = `⏱️ ${formatTime(runtime.elapsedSec)}`;
+        const txt = formatTime(runtime.elapsedSec);
         if (txt !== lastTimerText) { lastTimerText = txt; dom.timerPill.textContent = txt; }
       }
 
       const t = now / 1000, w = dom.canvas.width, h = dom.canvas.height;
       ctx.clearRect(0, 0, w, h);
-      stepPhysics(t);
+      if (!modalOpen && runtime.running) stepPhysics(t);
 
-      const pid = runtime.projectId, ps = curProjState();
-      if (pid === 'painter') drawPainterScene(w, h, t);
-      else if (pid === 'coloring') drawColoringScene(w, h);
-      else if (pid === 'cake') drawCakeScene(w, h, t);
-      else if (pid === 'pixel') drawPixelScene(w, h);
-      else if (pid === 'fireworks') drawFireworksScene(w, h, t);
-      else if (pid === 'mandala') drawMandalaScene(w, h, t);
-      else if (pid === 'stamps') drawStampsScene(w, h, t);
-      else if (pid === 'dots') drawDotsScene(w, h, t);
-      else if (pid === 'piano') drawPianoScene(w, h, t);
-      else if (pid === 'memory') drawMemoryScene(w, h);
-      else if (pid === 'bubble') drawBubbleMathScene(w, h, t);
-      else if (pid === 'fishing') {
-        drawIslandBackdrop(w, h, t);
-        const alive = runtime.fishClones.filter(f => f.alive);
-        if (alive.length === 0) drawFish(-125, -68, 95, FISH_PALETTES[0], 0, t, false);
-        for (const f of alive) { if (f.bad) drawOldBoot(f.x, f.y, f.phase, t); else drawFish(f.x, f.y, f.size, { body: f.color, fin: f.fin, stripe: f.stripe }, f.phase, t, f.golden); }
-        drawBoatAndRod(t);
-      } else if (pid === 'balloon') {
-        drawMeadowBackdrop(w, h, t);
-        const r = Math.max(18, Math.min(48, Number(ps.balloonSize) || 28));
-        const alive = runtime.balloons.filter(b => b.alive);
-        if (alive.length === 0) { drawBalloonSprite(-90, -10, r, BALLOON_COLORS[0], 0, t); drawBalloonSprite(0, 22, r, BALLOON_COLORS[2], 1.7, t, 'rainbow'); drawBalloonSprite(95, -16, r, BALLOON_COLORS[1], 3.1, t); }
-        for (const b of alive) drawBalloonSprite(b.x, b.y, r, b.color, b.phase, t, b.special);
-      } else if (pid === 'rocket') {
-        drawSpaceBackdrop(w, h, t);
-        const alive = runtime.stars.filter(s => s.alive);
-        if (alive.length === 0) { drawStarSprite(-110, 62, 20, t, false); drawStarSprite(95, 36, 23, -t, true); }
-        for (const s of alive) drawStarSprite(s.x, s.y, s.size, s.rot, s.golden, s.bad);
-        drawRocketSprite(runtime.rocketX, t);
-      } else if (pid === 'bunny') {
-        drawMeadowBackdrop(w, h, t, { rainbow: true });
-        const alive = runtime.carrots.filter(c => c.alive);
-        if (alive.length === 0) drawCarrotSprite(105, -24, 0, t, true);
-        for (const c of alive) drawCarrotSprite(c.x, c.y, c.phase, t, c.golden, c.bad);
-        drawBunnySprite(BUNNY_X, runtime.bunnyY, t);
-      } else if (pid === 'orchard') {
-        drawMeadowBackdrop(w, h, t, { orchardTrees: true });
-        const alive = runtime.fruits.filter(f => f.alive);
-        if (alive.length === 0) { drawFruitSprite(-85, 45, 'apple', -0.1); drawFruitSprite(75, 25, 'pineapple', 0.12); }
-        for (const fr of alive) drawFruitSprite(fr.x, fr.y, fr.kind, fr.rot);
-        drawBasketSprite(runtime.basketX);
-      } else if (pid === 'butterfly') {
-        drawMeadowBackdrop(w, h, t, { flowers: true });
-        const r = Math.max(18, Math.min(40, Number(ps.butterflySize) || 25));
-        const alive = runtime.butterflies.filter(b => b.alive);
-        if (alive.length === 0) { drawButterflySprite(-80, 35, r, BUTTERFLY_PALETTES[0].wing, BUTTERFLY_PALETTES[0].spot, 0, t); drawButterflySprite(75, 10, r, '#FDE047', '#F43F5E', 2.2, t, true); }
-        for (const bf of alive) drawButterflySprite(bf.x, bf.y, r, bf.wing, bf.spot, bf.phase, t, bf.golden, bf.bad);
-      } else drawMoleScene(w, h, t);
-
-      drawScoreboard(w);
+      drawCurrentScene(w, h, t, false);
       drawFX();
       drawLevelBanner(w, h);
     } catch (e) {} finally {
@@ -3048,14 +3214,38 @@
   /* =========================================================
      11. Bulletproof iPhone Touch + Mouse + Keyboard Events
      ========================================================= */
+  function pauseGame() {
+    const moveFocus = document.activeElement === dom.btnStop;
+    stopGame();
+    if (moveFocus && $('btn-resume')) $('btn-resume').focus({ preventScroll: true });
+  }
+
+  function resumeGame() {
+    const moveFocus = document.activeElement === dom.btnPlay || document.activeElement === $('btn-resume');
+    startGame(false);
+    if (moveFocus && dom.btnStop) dom.btnStop.focus({ preventScroll: true });
+  }
+
+  function setStageExpanded(expanded) {
+    const btn = $('btn-expand');
+    document.body.classList.toggle('stage-expanded', expanded);
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(expanded));
+      btn.innerHTML = icon(expanded ? 'shrink' : 'expand');
+      btn.title = expanded ? '退出放大' : '放大舞台';
+      btn.setAttribute('aria-label', btn.title);
+    }
+  }
+
   function resetCurrentProject() {
     const pid = runtime.projectId;
     stopGame();
+    closeAllDialogs();
     projectStates[pid] = PROJECTS[pid].freshState();
     applyDifficulty(runtime.difficulty);
     runtime.score = 0;
     clearRuntimeCanvasData();
-    dom.trophyBackdrop.classList.add('hidden');
+    rulesKey = '';
     if (pid === 'memory') initMemoryBoard();
     if (pid === 'bubble') nextMathQuestion();
     renderStageToolStrip();
@@ -3066,23 +3256,48 @@
   dom.diffBtns.forEach(btn => btn.addEventListener('click', () => applyDifficulty(btn.dataset.diff)));
 
   dom.catArt.addEventListener('click', () => {
-    if (runtime.category !== 'art') { sfx.play('pop'); switchProject(ART_PROJECTS[0], true); }
+    if (runtime.category !== 'art') { sfx.play('pop'); switchProject(ART_PROJECTS[0]); }
   });
   dom.catPlay.addEventListener('click', () => {
-    if (runtime.category !== 'play') { sfx.play('pop'); switchProject(PLAY_PROJECTS[0], true); }
+    if (runtime.category !== 'play') { sfx.play('pop'); switchProject(PLAY_PROJECTS[0]); }
   });
 
-  dom.btnReopenModal.addEventListener('click', () => openModal(curProjState().step));
+  dom.btnReopenModal.addEventListener('click', () => openModal());
   dom.btnModalX.addEventListener('click', closeModal);
   dom.btnModalGo.addEventListener('click', closeModal);
   dom.modalBackdrop.addEventListener('click', (e) => { if (e.target === dom.modalBackdrop) closeModal(); });
 
-  dom.btnPrev.addEventListener('click', () => { const ps = curProjState(); if (ps.step > 0) goToStep(ps.step - 1, false); });
-  dom.btnNext.addEventListener('click', () => { const proj = PROJECTS[runtime.projectId]; const ps = curProjState(); if (ps.step < proj.steps.length - 1) goToStep(ps.step + 1, false); });
+  $('btn-rules').addEventListener('click', openRules);
+  $('btn-close-rules').addEventListener('click', closeRules);
+  $('rules-backdrop').addEventListener('click', (e) => { if (e.target === $('rules-backdrop')) closeRules(); });
+  dom.trophyBackdrop.addEventListener('click', (e) => { if (e.target === dom.trophyBackdrop) hideDialog(dom.trophyBackdrop); });
 
-  dom.btnPlay.addEventListener('click', () => startGame(false));
-  dom.btnStop.addEventListener('click', () => stopGame());
+  dom.btnPrev.addEventListener('click', () => { const ps = curProjState(); if (ps.step > 0) goToStep(ps.step - 1, false); });
+  dom.btnNext.addEventListener('click', () => { const proj = PROJECTS[runtime.projectId]; const ps = curProjState(); if (ps.step < proj.steps.length - 1) goToStep(ps.step + 1, false); else closeRules(); });
+
+  dom.btnPlay.addEventListener('click', resumeGame);
+  dom.btnStop.addEventListener('click', pauseGame);
+  $('btn-resume').addEventListener('click', resumeGame);
+  $('pause-cover').addEventListener('click', (e) => { if (e.target === $('pause-cover')) resumeGame(); });
   dom.btnRestartProject.addEventListener('click', resetCurrentProject);
+  $('btn-expand').addEventListener('click', () => {
+    sfx.play('pop');
+    setStageExpanded(!document.body.classList.contains('stage-expanded'));
+  });
+  $('btn-undo').addEventListener('click', undoPaint);
+  $('btn-save').addEventListener('click', saveArtwork);
+
+  $('size-range').addEventListener('input', (e) => {
+    const pid = runtime.projectId;
+    const opt = sizeOptions[pid];
+    if (!opt) return;
+    const val = Number(e.target.value);
+    curProjState()[opt[0]] = val;
+    $('size-value').textContent = String(val);
+    const pct = Math.max(0, Math.min(100, (100 * (val - opt[2])) / Math.max(1, opt[3] - opt[2])));
+    e.target.style.setProperty('--fill', pct + '%');
+    dom.blocksCountPill.textContent = PROJECTS[pid].buildBlocks(curProjState()).length + ' 块';
+  });
 
   dom.btnStageAction.addEventListener('click', () => {
     if (!runtime.running) startGame(false);
@@ -3109,7 +3324,7 @@
   dom.btnArtClear.addEventListener('click', () => {
     const pid = runtime.projectId;
     sfx.play('pop');
-    if (pid === 'painter') { runtime.paintDots = []; runtime.paintLast = null; }
+    if (pid === 'painter') { if (runtime.autoDrawing || !runtime.paintDots.length) return; rememberPaper(); runtime.paintDots = []; runtime.paintLast = null; syncPaper(); showToast('画板已清空，点「撤销」可恢复'); }
     else if (pid === 'coloring') nextColoringPage();
     else if (pid === 'cake') switchCakeFlavor();
     else if (pid === 'pixel') { runtime.pixelGrid = {}; syncDynamicUI(); }
@@ -3141,7 +3356,7 @@
     const pid = runtime.projectId;
     const { lx, ly } = pointerToLogical(e);
 
-    if (pid === 'painter') { runtime.isPainting = true; runtime.paintLast = null; addPaintSegment(lx, ly, true); return; }
+    if (pid === 'painter') { if (runtime.autoDrawing) return; rememberPaper(); runtime.isPainting = true; runtime.paintLast = null; addPaintSegment(lx, ly, true); return; }
     if (pid === 'coloring') { handleColoringPointerDown(lx, ly); return; }
     if (pid === 'cake') { placeCakeTopping(lx, ly); return; } // Deliberate taps only — no accidental micro-drag spam!
     if (pid === 'pixel') { runtime.isPainting = true; paintPixelAt(lx, ly); return; }
@@ -3191,10 +3406,12 @@
   dom.btnSound.addEventListener('click', () => {
     sfx.enabled = !sfx.enabled;
     dom.btnSound.setAttribute('aria-pressed', String(sfx.enabled));
-    dom.btnSound.textContent = sfx.enabled ? '🔊' : '🔇';
+    dom.btnSound.innerHTML = icon(sfx.enabled?'sound':'mute');
+    dom.btnSound.title = sfx.enabled?'关闭声音':'开启声音';
+    dom.btnSound.setAttribute('aria-label',dom.btnSound.title);
   });
 
-  // Clicking "🔥 挑战更高分" adds 1 brand-new bonus level (with fresh 0->100% progress!)
+  // Clicking "再挑战一关" adds 1 brand-new bonus level (with fresh 0->100% progress!)
   dom.btnTrophyKeep.addEventListener('click', () => {
     const pid = runtime.projectId;
     const ps = curProjState();
@@ -3203,7 +3420,7 @@
     runtime.currentLevel = getTotalLevels(ps);
     runtime.levelScore = 0;
     runtime.levelAdvancing = false;
-    dom.trophyBackdrop.classList.add('hidden');
+    hideDialog(dom.trophyBackdrop);
 
     if (pid === 'coloring') { runtime.colorPageIdx = (runtime.colorPageIdx + 1) % COLORING_PAGES.length; runtime.colorFills[runtime.colorPageIdx] = {}; }
     else if (pid === 'cake') { runtime.cakeOrderIdx = (runtime.cakeOrderIdx + 1) % CAKE_ORDERS.length; runtime.cakeOrderProgress = {}; runtime.cakeItems = []; }
@@ -3223,12 +3440,34 @@
   dom.btnTrophyNextProj.addEventListener('click', () => {
     const list = runtime.category === 'art' ? ART_PROJECTS : PLAY_PROJECTS;
     const nextIdx = (list.indexOf(runtime.projectId) + 1) % list.length;
-    switchProject(list[nextIdx], true);
+    hideDialog(dom.trophyBackdrop);
+    switchProject(list[nextIdx]);
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const dlg = activeDialog();
+      if (dlg) {
+        e.preventDefault();
+        if (dlg.id === 'rules-backdrop') closeRules();
+        else if (dlg.id === 'modal-backdrop') closeModal();
+        else hideDialog(dlg);
+        return;
+      }
+      if (document.body.classList.contains('stage-expanded')) {
+        e.preventDefault();
+        setStageExpanded(false);
+        return;
+      }
+    }
+    if (activeDialog()) return;
     const tag = document.activeElement && document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && runtime.projectId === 'painter') {
+      e.preventDefault();
+      undoPaint();
+      return;
+    }
     if (runtime.projectId === 'piano' && e.key >= '1' && e.key <= '8') {
       if (!runtime.running) startGame(false);
       pressPianoKey(Number(e.key) - 1, false);
@@ -3252,10 +3491,10 @@
   });
 
   // Boot directly into 🎨 彩虹画板!
+  dom.canvasWrap.dataset.game = 'painter';
   dom.canvasWrap.style.background = PROJECTS.painter.stageBg;
   renderStageToolStrip();
   renderStepCard();
   startGame(true);
-  openModal(0);
   requestAnimationFrame(renderFrame);
 })();

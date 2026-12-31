@@ -1,183 +1,132 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>少儿趣味小课堂 · 18大2-3年级进阶游戏</title>
-  <meta name="description" content="专为小学二至三年级打造的18款进阶画画与闯关挑战：九九乘除算数泡、16卡翻翻乐、节奏钢琴、蛋糕订单、像素拼豆与躲避障碍闯关！" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230EA5E9'/%3E%3Ccircle cx='11' cy='12' r='2.6' fill='%23FDE047'/%3E%3Ccircle cx='20' cy='11' r='2.4' fill='%23F472B6'/%3E%3Ccircle cx='22' cy='19' r='2.6' fill='%234ADE80'/%3E%3Ccircle cx='12' cy='21' r='2.4' fill='%23FFFFFF'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>少儿趣味小课堂 · 画画乐园与闯关游戏</title>
+  <meta name="description" content="适合小学二至三年级的 18 款创作与闯关小游戏。选一支魔法笔，画出自己的彩虹世界！">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <div class="scenery" aria-hidden="true" id="scenery"></div>
   <div id="app" class="app-shell">
-    <!-- Friendly Sky-Blue Top Bar -->
     <header class="top-bar">
-      <div class="brand">
-        <span id="brand-icon" class="brand-icon" aria-hidden="true">🎨</span>
-        <div>
-          <h1>少儿趣味小课堂</h1>
-          <span class="brand-sub">18 款画画与闯关挑战 · 小学 2～3 年级进阶版</span>
+      <div class="container top-inner">
+        <h1 class="brand"><span id="brand-icon" data-art="cat"></span><span>少儿<span class="brand-accent">趣味</span>小课堂</span></h1>
+        <nav class="cat-switcher" aria-label="游戏分类">
+          <button id="cat-art" class="cat-btn active" aria-pressed="true"><i data-icon="brush"></i>画画乐园</button>
+          <button id="cat-play" class="cat-btn" aria-pressed="false"><i data-icon="game"></i>闯关游戏</button>
+        </nav>
+        <div class="top-actions">
+          <div class="trophy-counter" title="已通关的游戏数"><i data-art="cup"></i><span id="trophy-counter">0 / 18</span></div>
+          <button id="btn-sound" class="round-btn" title="关闭声音" aria-label="关闭声音" aria-pressed="true" data-icon="sound"></button>
+          <button id="btn-reopen-modal" class="round-btn" title="玩法说明" aria-label="玩法说明" data-icon="help"></button>
         </div>
-      </div>
-
-      <div class="top-actions">
-        <span id="trophy-counter" class="trophy-counter" title="已获得奖杯的游戏数量">🏆 已通关 0 / 18</span>
-        <button id="btn-reopen-modal" class="top-btn guide" type="button">📖 玩法</button>
-        <button id="btn-sound" class="top-btn icon" type="button" title="开关声音" aria-pressed="true">🔊</button>
       </div>
     </header>
-
-    <!-- Clean Category + Scrollable Single-Line Game Shelf -->
-    <div class="project-shelf">
-      <div class="shelf-inner">
-        <div class="cat-switcher" role="tablist" aria-label="选择画画乐园或闯关游戏">
-          <button id="cat-art" class="cat-btn active" type="button" role="tab" aria-selected="true">🎨 画画乐园 (8)</button>
-          <button id="cat-play" class="cat-btn" type="button" role="tab" aria-selected="false">🎮 闯关游戏 (10)</button>
-        </div>
-        <nav id="project-tabs" class="project-tabs" aria-label="选择具体小游戏项目"></nav>
-      </div>
-    </div>
-
-    <!-- Step Progress Bar for Active Project -->
-    <div class="progress-strip">
-      <div class="progress-inner">
-        <span id="project-progress-label" class="progress-project-label">🎨 魔法彩虹画板</span>
-        <nav id="step-dots" class="step-dots" aria-label="步骤进度"></nav>
-      </div>
-    </div>
-
-    <!-- 2-Panel Layout: Left = Step Card + Cute Blocks Stack, Right = Big Unobstructed Stage -->
-    <main class="main-grid">
-      <!-- LEFT: One Clear Step Card + Pure Kid Blocks Stack (ZERO code!) -->
-      <section class="card-column" aria-label="当前步骤操作卡">
-        <div class="step-card">
-          <div class="step-card-head">
-            <span id="card-step-badge" class="step-badge">第 1 步 / 共 3 步</span>
-            <span id="card-role-badge" class="role-badge">✨ 玩法设置</span>
-          </div>
-
-          <!-- Clean 3-Level Difficulty Preset Switcher -->
-          <div class="diff-bar" role="group" aria-label="选择游戏难度">
-            <span class="diff-label">难度：</span>
-            <button class="diff-btn" data-diff="easy" type="button">🌱 二年级</button>
-            <button class="diff-btn active" data-diff="normal" type="button">⭐ 2-3年级</button>
-            <button class="diff-btn" data-diff="hard" type="button">🔥 学霸挑战</button>
-          </div>
-
-          <h2 id="card-title" class="card-title">调一调画笔粗细，马上画画！</h2>
-          <p id="card-tip" class="card-tip">手指在画纸上随便涂，收集 30 颗魔法星通关！</p>
-
-          <div id="step-body" class="step-body"></div>
-
-          <div class="step-nav">
-            <button id="btn-prev" class="nav-btn back" type="button">← 上一步</button>
-            <button id="btn-next" class="nav-btn next" type="button">下一个设置 →</button>
-          </div>
-        </div>
-
-        <div class="my-blocks-box">
-          <div class="my-blocks-head">
-            <span>🧩 我的小规则积木</span>
-            <span id="blocks-count-pill" class="count-pill">0 块</span>
-          </div>
-          <div id="my-blocks-list" class="my-blocks-list"></div>
-        </div>
-      </section>
-
-      <!-- RIGHT: Big Unobstructed Playful Stage -->
-      <section class="stage-column" aria-label="互动舞台">
-        <div class="stage-card">
-          <div class="stage-top-strip">
-            <div class="stage-status">
-              <span id="stage-dot" class="stage-dot"></span>
-              <span id="stage-status-text">画画中 · 手指在画纸上滑动就能画！</span>
-            </div>
+    <div class="container workspace">
+      <nav id="project-tabs" class="project-tabs" aria-label="选择小游戏"></nav>
+      <main class="main-grid">
+        <section class="stage-card surface" aria-labelledby="project-progress-label">
+          <header class="stage-top-strip">
+            <h2><i id="stage-mark" data-art="palette"></i><span id="project-progress-label">魔法彩虹画板</span></h2>
             <div class="stage-run-btns">
-              <span id="level-pill" class="level-pill">第 1 / 3 关</span>
-              <span id="timer-pill" class="timer-pill" title="本局游戏时间">⏱️ 00:00</span>
-              <button id="btn-play" class="play-btn" type="button">⚡ 继续玩</button>
-              <button id="btn-stop" class="stop-btn hidden" type="button">⏹ 暂停</button>
+              <span class="timer"><i data-icon="clock"></i><span id="timer-pill">00:00</span></span>
+              <button id="btn-stop" title="暂停" aria-label="暂停" data-icon="pause"></button>
+              <button id="btn-play" class="hidden" title="继续游戏" aria-label="继续游戏" data-icon="play"></button>
+              <button id="btn-restart-project" title="重新开始" aria-label="重新开始" data-icon="restart"></button>
+              <button id="btn-expand" title="放大舞台" aria-label="放大舞台" aria-pressed="false" data-icon="expand"></button>
             </div>
-          </div>
-
-          <!-- Dedicated Unobstructed Tool Strip ABOVE Canvas (Colors / Cake Toppings / Stamps) -->
-          <div id="stage-tool-strip" class="stage-tool-strip hidden" aria-label="画画与装扮工具栏"></div>
-
-          <!-- 100% Unobstructed Interactive Canvas -->
+          </header>
           <div class="stage-canvas-wrap">
-            <canvas id="stage-canvas" width="960" height="640" aria-label="互动动画与画画舞台"></canvas>
+            <canvas id="stage-canvas" width="960" height="640" aria-label="互动舞台"></canvas>
+            <div class="empty-art" id="empty-art">
+              <div data-art="welcome" class="welcome-art" aria-hidden="true"></div>
+              <strong>来画出你的彩虹吧！</strong>
+              <span>用鼠标或手指在画板上拖动</span>
+            </div>
+            <div id="pause-cover" class="pause-cover hidden"><button id="btn-resume" class="primary"><i data-icon="play"></i>继续游戏</button></div>
           </div>
-
-          <!-- Dedicated Action & Helper Controls BELOW Canvas (Never blocks canvas!) -->
-          <div id="stage-action-bar" class="stage-action-bar hidden">
-            <button id="btn-stage-action" class="cast-btn hidden" type="button">
-              🎣 点我 或 按空格放线钓鱼！
-            </button>
-
+          <div id="stage-action-bar" class="stage-action-bar">
+            <button id="btn-stage-action" class="primary hidden"></button>
             <div id="lr-controls" class="action-btn-row hidden">
-              <button id="btn-move-left" class="move-btn" type="button">⬅️ 向左</button>
-              <button id="btn-move-right" class="move-btn" type="button">向右 ➡️</button>
+              <button id="btn-move-left" class="move-btn primary">向左</button>
+              <button id="btn-move-right" class="move-btn primary">向右</button>
             </div>
-
             <div id="art-controls" class="action-btn-row hidden">
-              <button id="btn-art-magic" class="magic-btn" type="button">✨ 变个小魔术</button>
-              <button id="btn-art-clear" class="clear-btn" type="button">🧹 清空画布</button>
+              <button id="btn-art-magic" class="magic-btn"></button>
+              <div class="art-edit">
+                <button id="btn-undo" class="subtle" title="撤销上一笔"><i data-icon="undo"></i>撤销</button>
+                <button id="btn-art-clear" class="subtle"></button>
+                <button id="btn-save" class="primary" title="下载 PNG 图片"><i data-icon="save"></i>保存作品</button>
+              </div>
             </div>
-
-            <div id="stage-hint" class="stage-hint hidden">
-              👆 直接点舞台上的目标！
-            </div>
+            <p id="stage-hint" class="stage-hint hidden"></p>
           </div>
-
-          <div class="stage-bottom-bar">
-            <div class="big-score">
-              <span id="score-label">魔法星星：</span>
-              <strong id="score-num">0</strong>
-              <span id="score-goal-txt" class="goal-txt"></span>
-              <span id="combo-pill" class="combo-pill hidden">🔥 2连击!</span>
+        </section>
+        <aside class="side-panel" aria-label="进度与工具">
+          <section class="progress-card surface">
+            <div id="progress-scene" data-art="hills" aria-hidden="true"></div>
+            <div class="level-line"><i data-art="flag"></i><h2 id="level-pill">第 1 关</h2><span id="level-total">/ 共 3 关</span>
+              <span class="big-score"><i data-art="star"></i><span id="score-label">总星星</span><b id="score-num">0</b></span>
             </div>
-            <div class="stage-bottom-actions">
-              <button id="btn-restart-project" class="soft-btn" type="button">↺ 重玩</button>
+            <div class="progress-row"><div class="meter" role="progressbar" aria-label="本关进度" id="level-meter"><div id="meter-fill"></div></div><span id="score-goal-txt"></span></div>
+            <p id="stage-status-text"></p>
+            <span id="combo-pill" class="combo-pill hidden"></span>
+          </section>
+          <section class="toolbox surface">
+            <h2 class="toolbox-title"><i data-icon="sliders"></i><span id="tools-title">画板工具</span></h2>
+            <div id="tool-section" class="tool-section">
+              <h3 id="tool-label">魔法画笔</h3>
+              <div class="stage-tool-strip" id="stage-tool-strip" role="group" aria-labelledby="tool-label"></div>
             </div>
-          </div>
-        </div>
-      </section>
-    </main>
+            <div class="size-section" id="size-section">
+              <div class="size-label"><label id="size-label" for="size-range">画笔粗细</label><output id="size-value" for="size-range">14</output></div>
+              <div class="range-wrap"><span></span><input id="size-range" type="range" min="6" max="38" step="1" value="14"><span></span></div>
+            </div>
+            <div class="game-note hidden" id="game-note"></div>
+            <div class="diff-section">
+              <h3 id="diff-title">挑战难度</h3>
+              <div class="diff-bar" role="group" aria-labelledby="diff-title">
+                <button class="diff-btn" data-diff="easy" title="简单 · 二年级" aria-pressed="false"><i data-art="leaf"></i>简单</button>
+                <button class="diff-btn active" data-diff="normal" title="标准 · 二至三年级" aria-pressed="true"><i data-art="star"></i>标准</button>
+                <button class="diff-btn" data-diff="hard" title="挑战 · 进阶" aria-pressed="false"><i data-art="fire"></i>挑战</button>
+              </div>
+            </div>
+            <button id="btn-rules" aria-haspopup="dialog" class="rules-link"><i data-art="blocks"></i>我的规则积木<span id="blocks-count-pill" class="count-pill"></span><i data-icon="next"></i></button>
+          </section>
+        </aside>
+      </main>
+    </div>
   </div>
-
-  <!-- Ultra-Short 1-Sentence Kid Step Popup -->
+  <div id="rules-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rule-heading">
+    <section class="modal-box settings-box">
+      <header class="modal-head"><h2 id="rule-heading"><i data-art="blocks"></i>我的规则积木</h2><button id="btn-close-rules" class="round-btn" aria-label="关闭设置" data-icon="x"></button></header>
+      <nav id="step-dots" class="step-dots" aria-label="自定义步骤"></nav>
+      <h3 id="card-title"></h3>
+      <div id="step-body" class="step-body"></div>
+      <details><summary>查看当前规则</summary><div id="my-blocks-list"></div></details>
+      <div class="step-nav"><button id="btn-prev" class="subtle">上一步</button><button id="btn-next" class="primary">下一步</button></div>
+    </section>
+  </div>
   <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-box">
-      <div class="modal-head">
-        <span id="modal-tag" class="modal-tag">🎨 彩虹画板</span>
-        <button id="btn-modal-x" class="modal-x" type="button" aria-label="关闭">×</button>
-      </div>
-
-      <div class="modal-emoji" id="modal-emoji" aria-hidden="true">🎨</div>
-      <h2 id="modal-title" class="modal-title">魔法彩虹画板</h2>
-      <p id="modal-desc" class="modal-desc">手指在画纸上随便涂，就能画出彩虹！</p>
-
-      <div class="modal-btn-row">
-        <button id="btn-modal-go" class="modal-go-btn" type="button">好呀，马上玩！ 🚀</button>
-        <button id="btn-modal-quickplay" class="modal-quick-btn hidden" type="button">⚡ 直接开玩</button>
-      </div>
-    </div>
+    <section class="modal-box guide-box">
+      <header class="modal-head"><h2 id="modal-tag">玩法说明</h2><button id="btn-modal-x" class="round-btn" aria-label="关闭说明" data-icon="x"></button></header>
+      <div id="modal-emoji" class="modal-art"></div>
+      <h2 id="modal-title"></h2><p id="modal-desc"></p><div id="card-tip"></div>
+      <button class="primary" id="btn-modal-go">知道啦</button>
+    </section>
   </div>
-
-  <!-- Cheerful 3-Star Victory Trophy Popup -->
   <div id="trophy-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trophy-title">
-    <div class="modal-box trophy-box">
-      <div class="trophy-stars" aria-hidden="true">⭐ 🏆 ⭐</div>
-      <h2 id="trophy-title" class="trophy-title">太棒啦！3 关全通！</h2>
-      <p id="trophy-sub" class="trophy-sub">你已经通关啦！</p>
-      <p id="trophy-stats" class="trophy-stats">⏱️ 用时 00:45 · 🔥 最高 6 连击</p>
-      <div class="trophy-btns">
-        <button id="btn-trophy-keep" class="modal-go-btn" type="button">🔥 挑战更高分</button>
-        <button id="btn-trophy-next-proj" class="next-proj-btn" type="button">玩下一个 ✨</button>
-      </div>
-    </div>
+    <section class="modal-box trophy-box">
+      <div class="modal-art" data-art="cup"></div><h2 id="trophy-title">太棒啦，全部通关！</h2>
+      <p id="trophy-sub"></p><p id="trophy-stats"></p>
+      <button id="btn-trophy-keep" class="primary">再挑战一关</button><button id="btn-trophy-next-proj" class="subtle">下一个游戏</button>
+    </section>
   </div>
-
+  <div role="status" id="message" class="message"></div>
+  <script src="./art.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
